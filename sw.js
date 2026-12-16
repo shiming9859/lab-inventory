@@ -1,5 +1,5 @@
 /* 实验室物品库 Service Worker：缓存全部静态资源，实现离线可用 */
-const CACHE = "lab-inventory-v10";
+const CACHE = "lab-inventory-v11";
 const ASSETS = [
   "./",
   "./index.html",

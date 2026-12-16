@@ -1226,50 +1226,62 @@ async function syncNow(silent){
     return;
   }
   syncing = true; syncStatus("同步中…");
+  const sleep = ms => new Promise(r=>setTimeout(r, ms));
   try{
     const url = syncMeta.url.replace(/\/$/,"") + "/blob";
     const H = {"X-Sync-Code": syncMeta.code};
-    const gRes = await fetch(url, {headers: H});
-    let cloudBlob = null, cloudHash = null;
-    if(gRes.ok){
-      cloudBlob = await decryptPayload(await gRes.json(), syncMeta.pass);
-      syncMeta.seenRev = cloudBlob.rev || 0;
-      cloudHash = await hashItemsArr(cloudBlob.items || []);
-      const before = await hashItemsArr(items);
-      mergeItemsInto(cloudBlob.items || []);
-      const after = await hashItemsArr(items);
-      if(after !== before){ save(); render(); }
-    }else if(gRes.status !== 404){
-      throw new Error(gRes.status === 403 ? "同步暗号不对，Worker 拒绝了请求" : ("拉取失败 HTTP "+gRes.status));
-    }
-    const localHash = await hashItemsArr(items);
-    if(!cloudBlob || localHash !== cloudHash){
-      const push = async (baseRev)=>{
+    let lastErr = null;
+    // 撞车（409）或网络抖动时：重新拉取合并、随机错开、最多三轮
+    for(let attempt=0; attempt<3; attempt++){
+      if(attempt) await sleep(400 + Math.random()*800);
+      try{
+        const gRes = await fetch(url, {headers: H});
+        let cloudBlob = null, cloudHash = null;
+        if(gRes.ok){
+          cloudBlob = await decryptPayload(await gRes.json(), syncMeta.pass);
+          syncMeta.seenRev = cloudBlob.rev || 0;
+          cloudHash = await hashItemsArr(cloudBlob.items || []);
+          const before = await hashItemsArr(items);
+          mergeItemsInto(cloudBlob.items || []);
+          const after = await hashItemsArr(items);
+          if(after !== before){ save(); render(); }
+        }else if(gRes.status === 404){
+          syncMeta.seenRev = 0;   // 云端为空：本机旧版本号作废，从 0 开始推
+        }else{
+          throw new Error(gRes.status === 403 ? "同步暗号不对，Worker 拒绝了请求" : ("拉取失败 HTTP "+gRes.status));
+        }
+        const localHash = await hashItemsArr(items);
+        if(cloudBlob && localHash === cloudHash){
+          syncMeta.lastSyncAt = new Date().toISOString(); saveSyncMeta(); refreshSyncTip();
+          if(!silent) toast("同步完成");
+          return;
+        }
         const envelope = await encryptPayload(
           {app:"lab-inventory", version:2, syncedAt:new Date().toISOString(), items},
-          syncMeta.pass, baseRev + 1);
-        const res = await fetch(url, {method:"PUT", headers:{...H, "Content-Type":"application/json", "X-Base-Rev": String(baseRev)}, body: JSON.stringify(envelope)});
-        if(res.ok) syncMeta.seenRev = baseRev + 1;
-        return res;
-      };
-      let pRes = await push(syncMeta.seenRev || 0);
-      if(pRes.status === 409){
-        // 别的设备刚推过：重新拉取合并后再推一次
-        const g2 = await fetch(url, {headers: H});
-        if(g2.ok){
-          const b2 = await decryptPayload(await g2.json(), syncMeta.pass);
-          syncMeta.seenRev = b2.rev || 0;
-          mergeItemsInto(b2.items || []); save(); render();
+          syncMeta.pass, (syncMeta.seenRev || 0) + 1);
+        const pRes = await fetch(url, {method:"PUT",
+          headers:{...H, "Content-Type":"application/json", "X-Base-Rev": String(syncMeta.seenRev || 0)},
+          body: JSON.stringify(envelope)});
+        if(pRes.ok){
+          syncMeta.seenRev = (syncMeta.seenRev || 0) + 1;
+          syncMeta.lastSyncAt = new Date().toISOString(); saveSyncMeta(); refreshSyncTip();
+          if(!silent) toast("同步完成");
+          return;
         }
-        pRes = await push(syncMeta.seenRev || 0);
+        if(pRes.status === 409){ lastErr = new Error("撞车"); continue; }
+        throw new Error("推送失败 HTTP "+pRes.status);
+      }catch(e){
+        // 口令/暗号类错误重试无意义，直接抛出；其余（网络、撞车）退避后重试
+        if(e && e.name === "OperationError") throw e;
+        if(e && /暗号|口令/.test(e.message || "")) throw e;
+        lastErr = e;
       }
-      if(!pRes.ok) throw new Error("推送失败 HTTP "+pRes.status);
     }
-    syncMeta.lastSyncAt = new Date().toISOString(); saveSyncMeta();
-    refreshSyncTip();
-    if(!silent) toast("同步完成");
+    throw lastErr || new Error("同步未成功");
   }catch(e){
-    const msg = (e && e.name === "OperationError") ? "同步口令不正确，云端副本解不开" : ("同步出错："+(e && e.message || e));
+    const msg = (e && e.name === "OperationError") ? "同步口令不正确，云端副本解不开"
+      : (e && e.message === "撞车") ? "两端同时修改撞了车，自动重试三次仍未错开，请稍后再点一次「立即同步」"
+      : ("同步出错："+(e && e.message || e));
     syncStatus(msg);
     if(!silent) toast(msg);
   }finally{
