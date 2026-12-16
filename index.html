@@ -1,0 +1,1419 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>实验室物品库</title>
+<meta name="description" content="实验室试剂、细胞种子、表达产物、试剂盒与耗材的本地位置记录，支持离线使用与 JSON 多端同步。">
+<meta name="theme-color" content="#0f766e">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="物品库">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+  :root{
+    --bg:#f4f6f8; --card:#ffffff; --text:#1c2733; --sub:#66788a; --line:#e3e9ef;
+    --accent:#0f766e; --accent-soft:#e0f2f0; --danger:#d64545;
+    --radius:14px; --shadow:0 1px 3px rgba(16,42,67,.08),0 4px 14px rgba(16,42,67,.06);
+    --safe-bottom:env(safe-area-inset-bottom,0px);
+  }
+  @media (prefers-color-scheme: dark){
+    :root{ --bg:#10151b; --card:#1a222b; --text:#e8eef4; --sub:#8fa0b0; --line:#2a3540;
+      --accent:#2dd4bf; --accent-soft:#123c38; --shadow:0 1px 3px rgba(0,0,0,.4); }
+  }
+  *{box-sizing:border-box; -webkit-tap-highlight-color:transparent;}
+  html,body{margin:0;padding:0;}
+  body{
+    background:var(--bg); color:var(--text);
+    font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Helvetica Neue","Microsoft YaHei",sans-serif;
+    font-size:15px; line-height:1.5;
+  }
+  header{
+    position:sticky; top:0; z-index:20;
+    background:var(--accent); color:#fff;
+    padding:calc(10px + env(safe-area-inset-top,0px)) 14px 10px;
+    display:flex; align-items:center; gap:10px;
+  }
+  header .logo{font-size:22px;}
+  header h1{font-size:17px; margin:0; font-weight:600; flex:1;}
+  header .count{font-size:12px; opacity:.85; margin-top:1px;}
+  header button{
+    background:rgba(255,255,255,.16); border:none; color:#fff; border-radius:10px;
+    font-size:14px; padding:7px 12px; cursor:pointer;
+  }
+  header button:active{background:rgba(255,255,255,.3);}
+
+  .toolbar{
+    position:sticky; top:0; z-index:15; background:var(--bg);
+    padding:10px 14px 6px;
+  }
+  .searchrow{display:flex; gap:8px;}
+  .searchrow input{
+    flex:1; border:1px solid var(--line); background:var(--card); color:var(--text);
+    border-radius:10px; padding:9px 12px; font-size:15px; outline:none;
+  }
+  .searchrow input:focus{border-color:var(--accent);}
+  .searchrow select{
+    border:1px solid var(--line); background:var(--card); color:var(--text);
+    border-radius:10px; padding:0 8px; font-size:13px; outline:none; max-width:110px;
+  }
+  .chips{display:flex; flex-wrap:wrap; justify-content:center; gap:10px; padding:10px 0 6px;}
+  .chip{
+    flex:none; border:1px solid var(--line); background:var(--card); color:var(--sub);
+    border-radius:999px; padding:9px 17px; font-size:13.5px; cursor:pointer; white-space:nowrap;
+  }
+  .chip.active{background:var(--accent); border-color:var(--accent); color:#fff;}
+  .chip .n{opacity:.7; font-size:12px; margin-left:3px;}
+
+  main{padding:4px 14px calc(96px + var(--safe-bottom)); max-width:760px; margin:0 auto;}
+
+  .card{
+    background:var(--card); border-radius:var(--radius); box-shadow:var(--shadow);
+    margin-bottom:10px; overflow:hidden; display:flex;
+  }
+  .card .bar{width:5px; flex:none;}
+  .card .body{flex:1; padding:11px 12px; min-width:0;}
+  .card .name{font-weight:600; font-size:15.5px; word-break:break-all;}
+  .tags{display:flex; flex-wrap:wrap; gap:6px; margin-top:6px;}
+  .tag{
+    font-size:12px; color:var(--sub); background:var(--bg);
+    border:1px solid var(--line); border-radius:7px; padding:2px 8px; word-break:break-all;
+  }
+  .tag.qty{color:var(--accent); border-color:var(--accent); font-weight:600; background:var(--accent-soft);}
+  .loc{margin-top:7px; font-size:13.5px; color:var(--text);}
+  .loc .sub{color:var(--sub);}
+  .notes{margin-top:5px; font-size:12.5px; color:var(--sub); word-break:break-all;}
+  .card .actions{display:flex; align-items:center; gap:2px; padding:8px 8px 8px 0; flex:none;}
+  .iconbtn{
+    border:none; background:none; color:var(--sub); font-size:17px; cursor:pointer;
+    width:36px; height:36px; border-radius:9px;
+  }
+  .iconbtn:active{background:var(--bg);}
+  .stepper{display:flex; align-items:center; gap:0; margin-top:8px;}
+  .stepper button{
+    width:32px; height:32px; border-radius:9px; border:1px solid var(--line);
+    background:var(--bg); color:var(--text); font-size:17px; cursor:pointer;
+  }
+  .stepper button:disabled{opacity:.35;}
+  .stepper .q{min-width:74px; text-align:center; font-size:13.5px; font-weight:600; color:var(--accent);}
+
+  .empty{
+    text-align:center; color:var(--sub); padding:60px 20px;
+  }
+  .empty .big{font-size:44px; margin-bottom:10px;}
+  .empty button{
+    margin-top:14px; background:var(--accent); color:#fff; border:none;
+    border-radius:10px; padding:9px 18px; font-size:14px; cursor:pointer;
+  }
+
+  .fab{
+    position:fixed; right:18px; bottom:calc(20px + var(--safe-bottom)); z-index:30;
+    width:56px; height:56px; border-radius:50%; border:none; cursor:pointer;
+    background:var(--accent); color:#fff; font-size:30px; line-height:1;
+    box-shadow:0 6px 18px rgba(15,118,110,.4);
+  }
+  .fab:active{transform:scale(.94);}
+
+  .overlay{
+    position:fixed; inset:0; background:rgba(10,20,30,.45); z-index:40;
+    display:flex; align-items:flex-end; justify-content:center;
+  }
+  .overlay.center{align-items:center; padding:20px;}
+  .sheet{
+    background:var(--card); width:100%; max-width:560px;
+    border-radius:18px 18px 0 0; padding:16px 16px calc(16px + var(--safe-bottom));
+    max-height:88vh; overflow-y:auto;
+  }
+  .overlay.center .sheet{border-radius:18px; max-height:82vh;}
+  .sheet h2{margin:2px 0 12px; font-size:17px;}
+  .field{margin-bottom:12px;}
+  .field label{display:block; font-size:13px; color:var(--sub); margin-bottom:5px;}
+  .field input,.field textarea,.field select{
+    width:100%; border:1px solid var(--line); background:var(--bg); color:var(--text);
+    border-radius:10px; padding:10px 12px; font-size:15px; outline:none; font-family:inherit;
+  }
+  .field input:focus,.field textarea:focus{border-color:var(--accent);}
+  /* 单行输入框统一高度，避免日期框等特殊类型高矮不一 */
+  .field input{height:46px;}
+  /* 日期输入框：重置 UA 内部结构的默认 margin/最小宽度，使其与其他输入框完全同宽同高 */
+  .field input[type="date"]{
+    -webkit-appearance:none; appearance:none; display:block;
+    width:100%; min-width:0; max-width:100%;
+  }
+  .field input[type="date"]::-webkit-date-and-time-value{
+    margin:0; padding:0; min-width:0; width:auto; text-align:left; line-height:24px;
+  }
+  .field input[type="date"]::-webkit-datetime-edit{padding:0; margin:0; line-height:24px;}
+  .field textarea{resize:vertical; min-height:64px;}
+  .seg{display:flex; flex-wrap:wrap; gap:7px;}
+  .seg button{
+    border:1px solid var(--line); background:var(--bg); color:var(--sub);
+    border-radius:9px; padding:7px 11px; font-size:13.5px; cursor:pointer;
+  }
+  .seg button.active{background:var(--accent); border-color:var(--accent); color:#fff;}
+  .btnrow{display:flex; gap:10px; margin-top:16px;}
+  .btn{
+    flex:1; border:none; border-radius:11px; padding:12px; font-size:15px; cursor:pointer;
+  }
+  .btn.primary{background:var(--accent); color:#fff;}
+  .btn.ghost{background:var(--bg); color:var(--text); border:1px solid var(--line);}
+  .btn.danger{background:var(--danger); color:#fff;}
+  .menuitem{
+    display:flex; align-items:center; gap:12px; width:100%; text-align:left;
+    background:none; border:none; border-bottom:1px solid var(--line);
+    color:var(--text); font-size:15px; padding:14px 4px; cursor:pointer; font-family:inherit;
+  }
+  .menuitem:last-of-type{border-bottom:none;}
+  .menuitem .ic{font-size:20px; width:28px; text-align:center;}
+  .menuitem .tip{display:block; font-size:12px; color:var(--sub); margin-top:1px;}
+  .hint{font-size:12.5px; color:var(--sub); margin:4px 0 10px;}
+
+  .photos{display:flex; gap:6px; margin-top:8px; flex-wrap:wrap; align-items:center;}
+  .thumb{width:56px; height:56px; object-fit:cover; border-radius:8px; cursor:pointer; border:1px solid var(--line);}
+  .thumbmore{font-size:12px; color:var(--sub);}
+  .photogrid{display:flex; gap:10px; flex-wrap:wrap;}
+  .pitem{position:relative;}
+  .pitem .thumb{width:100px; height:100px;}
+  .pitem .rm, .pitem .edbtn{
+    position:absolute; width:26px; height:26px; border-radius:50%; border:none; color:#fff;
+    font-size:13px; line-height:1; cursor:pointer;
+    display:flex; align-items:center; justify-content:center; padding:0;
+  }
+  .pitem .rm{top:-8px; right:-8px; background:var(--danger);}
+  .photoview{width:100%; max-height:84vh; overflow-y:auto; padding:2px;}
+  .photoview img{width:100%; display:block; border-radius:10px; margin-bottom:8px;}
+  .photoview .ph-empty{color:var(--sub); text-align:center; padding:30px 0; font-size:13px;}
+
+  /* 照片编辑器 */
+  #editorOverlay{position:fixed; inset:0; background:rgba(8,14,20,.97); z-index:55; display:flex; flex-direction:column;}
+  .ed-bar{display:flex; flex-wrap:wrap; gap:6px; padding:10px 10px 6px; align-items:center;}
+  .ed-bar button{
+    background:#22303c; color:#e8eef4; border:1px solid rgba(90,120,140,.35);
+    border-radius:8px; padding:7px 10px; font-size:13px; cursor:pointer; font-family:inherit;
+  }
+  .ed-bar button.on{background:var(--accent); border-color:var(--accent); color:#fff;}
+  .ed-bar .lab{color:#8fa0b0; font-size:12px;}
+  .ed-bar input[type=range]{width:88px; accent-color:var(--accent);}
+  .edcolor{width:26px; height:26px; border-radius:50%; border:2px solid transparent; cursor:pointer; padding:0;}
+  .edcolor.sel{border-color:#fff; box-shadow:0 0 0 2px rgba(255,255,255,.3);}
+  .ed-stage{flex:1; position:relative; display:flex; align-items:center; justify-content:center; overflow:hidden; touch-action:none; padding:8px;}
+  #edFrame{position:relative;}
+  #edFrame canvas{display:block; width:100%; height:100%; border-radius:6px;}
+  #cropBox{position:absolute; border:2px dashed #fff; box-shadow:0 0 0 9999px rgba(0,0,0,.45); cursor:move;}
+  #cropBox .h{position:absolute; width:28px; height:28px;}
+  #cropBox .h::after{content:""; position:absolute; inset:8px; background:#fff; border-radius:4px; box-shadow:0 1px 4px rgba(0,0,0,.5);}
+  #cropBox .h.nw{left:-14px; top:-14px; cursor:nwse-resize;}
+  #cropBox .h.ne{right:-14px; top:-14px; cursor:nesw-resize;}
+  #cropBox .h.sw{left:-14px; bottom:-14px; cursor:nesw-resize;}
+  #cropBox .h.se{right:-14px; bottom:-14px; cursor:nwse-resize;}
+  .edtext{position:absolute; white-space:pre; cursor:grab; font-weight:600; text-shadow:0 1px 4px rgba(0,0,0,.85); padding:0 2px; line-height:1.2;}
+  .edtext.sel{outline:2px dashed #7dd3fc; outline-offset:2px;}
+  .ed-row{display:flex; gap:8px; padding:4px 10px; align-items:center;}
+  .ed-row input{flex:1; background:#16202a; border:1px solid rgba(90,120,140,.35); color:#e8eef4; border-radius:8px; padding:9px 10px; font-size:15px; outline:none; font-family:inherit;}
+  .ed-row button{background:#22303c; color:#e8eef4; border:1px solid rgba(90,120,140,.35); border-radius:8px; padding:8px 14px; font-size:14px; cursor:pointer;}
+  .ed-hint{color:#8fa0b0; font-size:12px; padding:4px 12px 2px;}
+  .ed-foot{display:flex; gap:10px; padding:8px 12px calc(12px + var(--safe-bottom));}
+  .ed-foot .btn{flex:1; padding:12px;}
+  .pitem .edbtn{bottom:-8px; right:-8px; background:var(--accent);}
+
+  #toast{
+    position:fixed; left:50%; bottom:calc(96px + var(--safe-bottom)); transform:translateX(-50%);
+    background:rgba(20,30,40,.92); color:#fff; padding:10px 18px; border-radius:999px;
+    font-size:14px; z-index:60; opacity:0; pointer-events:none; transition:opacity .25s;
+    max-width:86vw; text-align:center;
+  }
+  #toast.show{opacity:1;}
+  .hidden{display:none !important;}
+</style>
+</head>
+<body>
+
+<header>
+  <span class="logo">🧪</span>
+  <div style="flex:1">
+    <h1>实验室物品库</h1>
+    <div class="count" id="headCount"></div>
+  </div>
+  <button id="btnManage" title="数据管理">⚙️ 数据</button>
+</header>
+
+<div class="toolbar">
+  <div class="searchrow">
+    <input id="search" type="search" placeholder="搜索名称 / 品牌 / 位置 / 备注…">
+    <select id="sortSel" title="排序">
+      <option value="updated">最近更新</option>
+      <option value="name">名称</option>
+      <option value="storage">存放位置</option>
+    </select>
+  </div>
+  <div class="chips" id="chips"></div>
+</div>
+
+<main><div id="list"></div></main>
+
+<button class="fab" id="btnAdd" title="新增">＋</button>
+
+<!-- 编辑/新增表单 -->
+<div class="overlay hidden" id="formOverlay">
+  <div class="sheet">
+    <h2 id="formTitle">新增物品</h2>
+    <div class="field">
+      <label>类别</label>
+      <div class="seg" id="catSeg"></div>
+    </div>
+    <div class="field"><label>名称 *</label><input id="fName" placeholder="如：牛胰岛素 / HEK29T"></div>
+    <div class="field"><label id="labBrand">品牌</label><input id="fBrand" placeholder="如：源叶 / 阿拉丁 / BD"></div>
+    <div class="field"><label id="labSpec">规格</label><input id="fSpec" placeholder="如：100mg / 1×10⁶ cells"></div>
+    <div class="field"><label>数量</label><input id="fQty" placeholder="如：1瓶 / 2管 / 50支"></div>
+    <div class="field hidden" id="fldFreeze"><label>冻存日期</label><input id="fFreeze" type="date"></div>
+    <div class="field hidden" id="fldBuffer"><label>冻存缓冲体系</label><input id="fBuffer" placeholder="如：PBS + 10% DMSO"></div>
+    <div class="field"><label>存放位置 *</label><input id="fStorage" placeholder="如：43b102蛋白冰箱"></div>
+    <div class="field" id="fldSub"><label>具体位置</label><input id="fSub" placeholder="如：冷冻第三层"></div>
+    <div class="field"><label>备注</label><textarea id="fNotes" placeholder="使用注意、溶解方法、传代信息…"></textarea></div>
+    <div class="field">
+      <label>照片（冰箱格子 / 架子位置，放错了照着找）</label>
+      <div class="photogrid" id="photoGrid"></div>
+      <button type="button" class="btn ghost" id="btnAddPhoto" style="width:100%; margin-top:8px;">＋ 添加照片（拍照或相册）</button>
+    </div>
+    <div class="btnrow">
+      <button class="btn ghost" id="btnCancel">取消</button>
+      <button class="btn primary" id="btnSave">保存</button>
+    </div>
+  </div>
+</div>
+
+<!-- 数据管理 -->
+<div class="overlay hidden" id="manageOverlay">
+  <div class="sheet">
+    <h2>数据管理</h2>
+    <div class="hint">所有数据保存在本机浏览器中，不联网。换设备时：旧设备「导出 JSON」→ 传到新设备「导入 JSON（合并）」。</div>
+    <button class="menuitem" id="mExport"><span class="ic">📤</span><span>导出 JSON<span class="tip">备份当前全部数据，用于迁移或同步到其他设备</span></span></button>
+    <button class="menuitem" id="mImportJson"><span class="ic">📥</span><span>导入 JSON<span class="tip">与现有数据合并（同 ID 保留较新修改），或完全替换</span></span></button>
+    <button class="menuitem" id="mImportCsv"><span class="ic">📄</span><span>导入 CSV<span class="tip">自动识别 UTF-8 / GBK 编码与表头，把记录表批量转成物品</span></span></button>
+    <button class="menuitem" id="mSync"><span class="ic">☁️</span><span>立即同步<span class="tip" id="mSyncTip"></span></span></button>
+    <button class="menuitem" id="mSyncToggle"><span class="ic">🔑</span><span id="mSyncToggleLabel">开启云同步</span><span class="tip">设备端加密后存到 Cloudflare R2，云端只见密文</span></button>
+    <button class="menuitem" id="mShareExport"><span class="ic">📲</span><span>导出到文件（iCloud Drive 等）<span class="tip">经系统分享面板递入 iCloud Drive / 文件，Mac 的 Finder 里直接可见</span></span></button>
+    <button class="menuitem" id="mClear"><span class="ic">🗑</span><span>清空全部数据<span class="tip">不可恢复，请先导出备份</span></span></button>
+    <div class="btnrow"><button class="btn ghost" id="btnCloseManage">关闭</button></div>
+  </div>
+</div>
+
+<!-- JSON 导入方式 -->
+<div class="overlay center hidden" id="jsonModeOverlay">
+  <div class="sheet">
+    <h2>导入 JSON</h2>
+    <div class="hint" id="jsonFileInfo"></div>
+    <button class="menuitem" id="mMerge"><span class="ic">🔀</span><span>合并导入<span class="tip">推荐：两边各自的新记录都会保留，同一物品以较新的修改为准</span></span></button>
+    <button class="menuitem" id="mReplace"><span class="ic">♻️</span><span>完全替换<span class="tip">丢弃本机现有数据，以文件内容为准</span></span></button>
+    <div class="btnrow"><button class="btn ghost" id="btnCancelJson">取消</button></div>
+  </div>
+</div>
+
+<!-- CSV 导入确认 -->
+<div class="overlay center hidden" id="csvOverlay">
+  <div class="sheet">
+    <h2>导入 CSV</h2>
+    <div class="hint" id="csvFileInfo"></div>
+    <div class="field">
+      <label>导入为类别</label>
+      <div class="seg" id="csvCatSeg"></div>
+    </div>
+    <div class="hint" id="csvPreview"></div>
+    <div class="btnrow">
+      <button class="btn ghost" id="btnCancelCsv">取消</button>
+      <button class="btn primary" id="btnConfirmCsv">导入</button>
+    </div>
+  </div>
+</div>
+
+<!-- 照片查看 -->
+<div class="overlay center hidden" id="photoOverlay">
+  <div class="photoview" id="photoView"></div>
+</div>
+
+<!-- 照片编辑器：裁剪 / 旋转 / 文字标注 -->
+<div class="hidden" id="editorOverlay">
+  <div class="ed-bar">
+    <button type="button" id="edCrop">✂️ 裁剪</button>
+    <button type="button" id="edRotate">↻ 旋转</button>
+    <button type="button" id="edAddText">＋ 文字</button>
+    <span class="lab">字号</span>
+    <input type="range" id="edSize" min="2" max="20" step="0.5" value="6">
+    <button type="button" class="edcolor sel" data-c="#ffffff" style="background:#ffffff" title="白"></button>
+    <button type="button" class="edcolor" data-c="#111111" style="background:#111111" title="黑"></button>
+    <button type="button" class="edcolor" data-c="#ffd400" style="background:#ffd400" title="黄"></button>
+    <button type="button" class="edcolor" data-c="#ff4d4f" style="background:#ff4d4f" title="红"></button>
+    <button type="button" class="edcolor" data-c="#52c41a" style="background:#52c41a" title="绿"></button>
+    <button type="button" id="edDelText" style="display:none">🗑 删文字</button>
+  </div>
+  <div class="ed-row hidden" id="edTextRow">
+    <input id="edTextInp" placeholder="输入标注文字，如：-80℃ 第4层左1">
+    <button type="button" id="edTextOk">完成</button>
+  </div>
+  <div class="ed-stage" id="edStage">
+    <div id="edFrame">
+      <canvas id="edCanvas"></canvas>
+      <div id="cropBox" class="hidden">
+        <div class="h nw" data-h="nw"></div><div class="h ne" data-h="ne"></div>
+        <div class="h sw" data-h="sw"></div><div class="h se" data-h="se"></div>
+      </div>
+      <div id="textsLayer"></div>
+    </div>
+  </div>
+  <div class="ed-hint">✂️ 裁剪：拖四角调范围、框内拖动移动；＋文字后拖动文字摆位置，点文字可改内容/字号/颜色</div>
+  <div class="ed-foot">
+    <button type="button" class="btn ghost" id="edCancel">取消</button>
+    <button type="button" class="btn primary" id="edSave">保存到条目</button>
+  </div>
+</div>
+
+<!-- 同步口令 -->
+<div class="overlay center hidden" id="passOverlay">
+  <div class="sheet">
+    <h2>设置同步口令</h2>
+    <div class="hint">数据在设备端用口令加密后才上传，Worker 与 R2 只见密文；公开代码中不含任何钥匙。三项设置只存本机，手机和电脑需填同一套暗号与口令。忘记口令将无法解密云端副本（本地数据不受影响）。</div>
+    <div class="field"><label>Worker 地址</label><input id="syncUrlInp" placeholder="https://你的worker名.子域.workers.dev" autocomplete="off"></div>
+    <div class="field"><label>同步暗号（Cloudflare Worker 环境变量 SYNC_CODE，防陌生人乱写）</label><input id="syncCodeInp" placeholder="自己发明的一串字符" autocomplete="off"></div>
+    <div class="field"><label>同步口令（至少 6 位，用于加密）</label><input type="password" id="passInp" autocomplete="new-password" placeholder="仅本设备保存，便于下次自动同步"></div>
+    <div class="btnrow">
+      <button class="btn ghost" id="passCancel">取消</button>
+      <button class="btn primary" id="passOk">确定并同步</button>
+    </div>
+  </div>
+</div>
+
+<div id="toast"></div>
+<input type="file" id="fileJson" accept=".json,application/json" class="hidden">
+<input type="file" id="fileCsv" accept=".csv,.txt,text/csv" class="hidden">
+<input type="file" id="filePhoto" accept="image/*" multiple class="hidden">
+
+<script>
+"use strict";
+/* ================= 数据层 ================= */
+const LS_KEY = "labInv.v1";
+const CATS = {
+  reagent:    {label:"试剂化学品", icon:"🧪", color:"#4f7cff"},
+  cell:       {label:"细胞种子",   icon:"🧫", color:"#22b07d"},
+  expression: {label:"表达产物",   icon:"🧬", color:"#9b59d0"},
+  kit:        {label:"试剂盒",     icon:"📦", color:"#f2994a"},
+  consumable: {label:"耗材",       icon:"🥤", color:"#eb5757"},
+};
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2,8);
+
+/* 存储：IndexedDB（localStorage 约 5MB，放不下照片）；首次启动自动从旧版 localStorage 迁移 */
+const DB_NAME = "labInvDB", DB_STORE = "kv", DB_KEY = "state";
+let dbp = null;
+function idb(){
+  if(!dbp) dbp = new Promise((res, rej)=>{
+    const r = indexedDB.open(DB_NAME, 1);
+    r.onupgradeneeded = ()=>{ if(!r.result.objectStoreNames.contains(DB_STORE)) r.result.createObjectStore(DB_STORE); };
+    r.onsuccess = ()=>res(r.result);
+    r.onerror = ()=>rej(r.error);
+  });
+  return dbp;
+}
+async function idbGet(key){
+  const db = await idb();
+  return new Promise((res, rej)=>{
+    const rq = db.transaction(DB_STORE, "readonly").objectStore(DB_STORE).get(key);
+    rq.onsuccess = ()=>res(rq.result);
+    rq.onerror = ()=>rej(rq.error);
+  });
+}
+async function idbSet(key, val){
+  const db = await idb();
+  return new Promise((res, rej)=>{
+    const tx = db.transaction(DB_STORE, "readwrite");
+    tx.objectStore(DB_STORE).put(val, key);
+    tx.oncomplete = ()=>res();
+    tx.onerror = ()=>rej(tx.error);
+  });
+}
+
+let items = [];
+async function load(){
+  try{
+    let state = await idbGet(DB_KEY);
+    if(!state){
+      const raw = localStorage.getItem(LS_KEY);
+      if(raw){
+        const d = JSON.parse(raw);
+        if(Array.isArray(d.items)){
+          state = {items: d.items};
+          await idbSet(DB_KEY, state);
+          localStorage.removeItem(LS_KEY);
+        }
+      }
+    }
+    if(state && Array.isArray(state.items)) items = state.items;
+  }catch(e){ console.error(e); }
+}
+async function save(){
+  try{
+    await idbSet(DB_KEY, {app:"lab-inventory", version:2, savedAt:new Date().toISOString(), items});
+  }catch(e){ console.error(e); toast("保存失败：存储空间可能不足，请先导出备份并清理照片"); }
+}
+
+/* ================= 照片 ================= */
+const PHOTO_MAX = 1600;
+async function fileToPhoto(file){
+  let bmp = null, img = null, url = null;
+  try{ bmp = await createImageBitmap(file, {imageOrientation:"from-image"}); }catch(e){}
+  if(!bmp){
+    url = URL.createObjectURL(file);
+    img = await new Promise((res, rej)=>{
+      const i = new Image();
+      i.onload = ()=>res(i); i.onerror = ()=>rej(new Error("图片读取失败"));
+      i.src = url;
+    });
+  }
+  const w = bmp ? bmp.width : img.naturalWidth;
+  const h = bmp ? bmp.height : img.naturalHeight;
+  const scale = Math.min(1, PHOTO_MAX / Math.max(w, h));
+  const cv = document.createElement("canvas");
+  cv.width = Math.max(1, Math.round(w * scale));
+  cv.height = Math.max(1, Math.round(h * scale));
+  const ctx = cv.getContext("2d");
+  const src = bmp || img;
+  const paint = (cw, ch, q)=>{
+    cv.width = cw; cv.height = ch;
+    ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, cw, ch);
+    ctx.drawImage(src, 0, 0, cw, ch);
+    return cv.toDataURL("image/jpeg", q);
+  };
+  let data = paint(cv.width, cv.height, 0.82);
+  if(data.length > 2.6e6) data = paint(Math.round(cv.width*0.7), Math.round(cv.height*0.7), 0.7);
+  if(url) URL.revokeObjectURL(url);
+  return {id: uid(), data, addedAt: new Date().toISOString()};
+}
+function normalizePhotos(arr){
+  if(!Array.isArray(arr)) return [];
+  return arr.map(p=>{
+    if(typeof p === "string" && p.startsWith("data:image")) return {id: uid(), data: p, addedAt: new Date().toISOString()};
+    if(p && typeof p.data === "string") return {id: p.id || uid(), data: p.data, addedAt: p.addedAt || new Date().toISOString()};
+    return null;
+  }).filter(Boolean);
+}
+function openPhotoView(it, startIndex){
+  const view = $("photoView");
+  const photos = (it.photos || []).slice(startIndex || 0);
+  view.innerHTML = photos.length
+    ? photos.map(p=>'<img src="'+p.data+'" alt="照片">').join("")
+    : '<div class="ph-empty">没有照片</div>';
+  $("photoOverlay").classList.remove("hidden");
+}
+
+/* ================= 工具 ================= */
+const $ = id => document.getElementById(id);
+function esc(s){ return String(s??"").replace(/[&<>"']/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
+let toastTimer;
+function toast(msg){
+  const t = $("toast"); t.textContent = msg; t.classList.add("show");
+  clearTimeout(toastTimer); toastTimer = setTimeout(()=>t.classList.remove("show"), 2200);
+}
+function fmtDate(iso){
+  if(!iso) return "";
+  const d = new Date(iso);
+  if(isNaN(d)) return iso;
+  return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");
+}
+
+/* ================= 列表渲染 ================= */
+let curCat = "all", curSearch = "", curSort = "updated";
+
+function renderChips(){
+  const counts = {all: items.length};
+  for(const k of Object.keys(CATS)) counts[k] = items.filter(i=>i.category===k).length;
+  const el = $("chips");
+  el.innerHTML = "";
+  const mk = (key,label)=>{
+    const b = document.createElement("button");
+    b.className = "chip" + (curCat===key?" active":"");
+    b.innerHTML = esc(label) + '<span class="n">'+(counts[key]||0)+"</span>";
+    b.onclick = ()=>{ curCat = key; render(); };
+    el.appendChild(b);
+  };
+  mk("all","全部");
+  for(const [k,c] of Object.entries(CATS)) mk(k, c.icon+" "+c.label);
+  $("headCount").textContent = items.length ? "共 "+items.length+" 条记录 · 本地存储" : "还没有记录，点右下角 ＋ 开始";
+}
+
+function qtyParts(q){
+  const m = String(q||"").trim().match(/^(\d+(?:\.\d+)?)\s*(.*)$/);
+  return m ? {num:parseFloat(m[1]), unit:m[2]} : null;
+}
+
+function renderList(){
+  const el = $("list");
+  let list = items.slice();
+  if(curCat!=="all") list = list.filter(i=>i.category===curCat);
+  const q = curSearch.trim().toLowerCase();
+  if(q){
+    list = list.filter(i=>[i.name,i.brand,i.spec,i.quantity,i.storage,i.subLocation,i.notes,i.freezeDate,i.buffer]
+      .some(v=>String(v||"").toLowerCase().includes(q)));
+  }
+  if(curSort==="name") list.sort((a,b)=>String(a.name).localeCompare(String(b.name),"zh"));
+  else if(curSort==="storage") list.sort((a,b)=>String(a.storage).localeCompare(String(b.storage),"zh") || String(a.name).localeCompare(String(b.name),"zh"));
+  else list.sort((a,b)=>String(b.updatedAt||"").localeCompare(String(a.updatedAt||"")));
+
+  if(!list.length){
+    el.innerHTML = '<div class="empty"><div class="big">'+(items.length?"🔍":"🌱")+'</div>'+
+      (items.length ? "没有匹配的记录" : "把试剂、细胞种子、试剂盒记进来吧<br>数据只存在你自己的设备里")+
+      (items.length?"":'<br><button id="emptyImport">📄 从 CSV 导入现有记录</button>')+"</div>";
+    const b = $("emptyImport");
+    if(b) b.onclick = ()=>$("fileCsv").click();
+    return;
+  }
+
+  el.innerHTML = "";
+  for(const it of list){
+    const c = CATS[it.category] || CATS.reagent;
+    const card = document.createElement("div");
+    card.className = "card";
+    const tags = [];
+    if(it.brand) tags.push('<span class="tag">'+esc(it.brand)+"</span>");
+    if(it.spec)  tags.push('<span class="tag">'+esc(it.spec)+"</span>");
+    if(it.quantity) tags.push('<span class="tag qty">'+esc(it.quantity)+"</span>");
+    if(it.freezeDate) tags.push('<span class="tag">❄️ '+esc(fmtDate(it.freezeDate))+"</span>");
+    if(it.buffer) tags.push('<span class="tag">'+esc(it.buffer)+"</span>");
+    const qp = qtyParts(it.quantity);
+    card.innerHTML =
+      '<div class="bar" style="background:'+c.color+'"></div>'+
+      '<div class="body">'+
+        '<div class="name">'+c.icon+" "+esc(it.name)+"</div>"+
+        (tags.length?'<div class="tags">'+tags.join("")+"</div>":"")+
+        '<div class="loc">📍 '+esc(it.storage||"—")+(it.subLocation?' <span class="sub">· '+esc(it.subLocation)+"</span>":"")+"</div>"+
+        (it.notes?'<div class="notes">'+esc(it.notes)+"</div>":"")+
+        (it.photos && it.photos.length ?
+          '<div class="photos">'+
+            it.photos.slice(0,3).map((p,idx)=>'<img class="thumb" data-photoidx="'+idx+'" src="'+p.data+'" alt="位置照片">').join("")+
+            (it.photos.length>3?'<span class="thumbmore">+'+(it.photos.length-3)+" 张</span>":"")+
+          "</div>":"")+
+        (qp?'<div class="stepper">'+
+            '<button data-act="dec" '+(qp.num<=0?"disabled":"")+'>−</button>'+
+            '<span class="q">'+esc(it.quantity)+"</span>"+
+            '<button data-act="inc">＋</button>'+
+          "</div>":"")+
+      "</div>"+
+      '<div class="actions">'+
+        '<button class="iconbtn" data-act="edit" title="编辑">✏️</button>'+
+        '<button class="iconbtn" data-act="del" title="删除">🗑</button>'+
+      "</div>";
+    card.addEventListener("click", ev=>{
+      const th = ev.target.closest(".thumb");
+      if(th){ openPhotoView(it, +th.dataset.photoidx); return; }
+      const btn = ev.target.closest("[data-act]");
+      if(!btn) return;
+      const act = btn.dataset.act;
+      if(act==="edit") openForm(it.id);
+      else if(act==="del"){
+        if(confirm("删除「"+it.name+"」？")){
+          items = items.filter(x=>x.id!==it.id); save(); render(); toast("已删除");
+        }
+      }else if(act==="inc"||act==="dec"){
+        const p = qtyParts(it.quantity); if(!p) return;
+        const nv = Math.max(0, p.num + (act==="inc"?1:-1));
+        const s = String(nv);
+        it.quantity = (s.includes(".")? nv.toFixed(1).replace(/\.0$/,"") : s) + (p.unit?(" "+p.unit):"");
+        it.updatedAt = new Date().toISOString(); save(); render();
+      }
+    });
+    el.appendChild(card);
+  }
+}
+
+function render(){ renderChips(); renderList(); }
+
+/* ================= 表单 ================= */
+let editingId = null, formCat = "reagent";
+
+function buildCatSeg(container, selected, onPick){
+  container.innerHTML = "";
+  for(const [k,c] of Object.entries(CATS)){
+    const b = document.createElement("button");
+    b.type = "button";
+    b.textContent = c.icon+" "+c.label;
+    b.className = k===selected?"active":"";
+    b.onclick = ()=>{ onPick(k); [...container.children].forEach(x=>x.classList.remove("active")); b.classList.add("active"); };
+    container.appendChild(b);
+  }
+}
+
+function applyCatFields(){
+  const isBio = formCat==="cell" || formCat==="expression";
+  $("fldFreeze").classList.toggle("hidden", !isBio);
+  $("fldBuffer").classList.toggle("hidden", formCat!=="expression");
+  $("fldSub").classList.toggle("hidden", isBio);
+  $("labBrand").textContent = formCat==="kit" ? "品牌 / 货号" : "品牌";
+  $("labSpec").textContent = formCat==="cell" ? "复苏规格" : formCat==="expression" ? "冻存规格" : "规格";
+}
+
+let formPhotos = [];
+function renderPhotoGrid(){
+  const g = $("photoGrid");
+  g.innerHTML = formPhotos.map((p,idx)=>
+    '<div class="pitem"><img class="thumb" src="'+p.data+'" alt="照片预览">'+
+    '<button type="button" class="edbtn" data-edidx="'+idx+'" title="编辑照片（裁剪/文字）">✏️</button>'+
+    '<button type="button" class="rm" data-rmidx="'+idx+'" title="删除照片">✕</button></div>'
+  ).join("");
+}
+$("photoGrid").addEventListener("click", ev=>{
+  const ed = ev.target.closest("[data-edidx]");
+  if(ed){ openPhotoEditor(+ed.dataset.edidx); return; }
+  const b = ev.target.closest("[data-rmidx]");
+  if(!b) return;
+  formPhotos.splice(+b.dataset.rmidx, 1);
+  renderPhotoGrid();
+});
+$("btnAddPhoto").onclick = ()=>$("filePhoto").click();
+$("filePhoto").addEventListener("change", async e=>{
+  const files = [...e.target.files];
+  e.target.value = "";
+  if(!files.length) return;
+  toast("正在处理 "+files.length+" 张照片…");
+  for(const f of files){
+    try{ formPhotos.push(await fileToPhoto(f)); }
+    catch(err){ toast("照片处理失败："+f.name); }
+  }
+  renderPhotoGrid();
+  toast("已添加，保存后生效");
+});
+
+function openForm(id){
+  editingId = id || null;
+  const it = id ? items.find(x=>x.id===id) : null;
+  formPhotos = it ? (it.photos||[]).slice() : [];
+  renderPhotoGrid();
+  formCat = it ? it.category : (curCat!=="all"?curCat:"reagent");
+  $("formTitle").textContent = it ? "编辑物品" : "新增物品";
+  buildCatSeg($("catSeg"), formCat, k=>{ formCat=k; applyCatFields(); });
+  applyCatFields();
+  $("fName").value = it?.name||"";
+  $("fBrand").value = it?.brand||"";
+  $("fSpec").value = it?.spec||"";
+  $("fQty").value = it?.quantity||"";
+  $("fFreeze").value = it?.freezeDate||"";
+  $("fBuffer").value = it?.buffer||"";
+  $("fStorage").value = it?.storage||"";
+  $("fSub").value = it?.subLocation||"";
+  $("fNotes").value = it?.notes||"";
+  $("formOverlay").classList.remove("hidden");
+  setTimeout(()=>$("fName").focus(), 60);
+}
+
+function closeForm(){ $("formOverlay").classList.add("hidden"); }
+
+function saveForm(){
+  const name = $("fName").value.trim();
+  const storage = $("fStorage").value.trim();
+  if(!name){ toast("请填写名称"); $("fName").focus(); return; }
+  if(!storage){ toast("请填写存放位置"); $("fStorage").focus(); return; }
+  const data = {
+    category: formCat, name,
+    brand: $("fBrand").value.trim(),
+    spec: $("fSpec").value.trim(),
+    quantity: $("fQty").value.trim(),
+    freezeDate: $("fFreeze").value,
+    buffer: $("fBuffer").value.trim(),
+    storage,
+    subLocation: $("fSub").value.trim(),
+    notes: $("fNotes").value.trim(),
+    photos: formPhotos,
+    updatedAt: new Date().toISOString(),
+  };
+  if(editingId){
+    const it = items.find(x=>x.id===editingId);
+    Object.assign(it, data);
+  }else{
+    items.push({id:uid(), createdAt:data.updatedAt, ...data});
+  }
+  save(); closeForm(); render(); toast(editingId?"已保存修改":"已添加「"+name+"」");
+}
+
+/* ================= 照片编辑器（裁剪/旋转/文字标注） ================= */
+let edIdx = -1, edW = 0, edH = 0, edS = 1;
+let workCanvas = null, crop = null, cropMode = false;
+let texts = [], selText = -1, edPct = 6, edColor = "#ffffff", edDrag = null, edNewText = false;
+
+function openPhotoEditor(idx){
+  edIdx = idx;
+  const p = formPhotos[idx];
+  if(!p) return;
+  const im = new Image();
+  im.onload = ()=>{
+    workCanvas = document.createElement("canvas");
+    workCanvas.width = im.naturalWidth; workCanvas.height = im.naturalHeight;
+    workCanvas.getContext("2d").drawImage(im, 0, 0);
+    edW = im.naturalWidth; edH = im.naturalHeight;
+    crop = null; cropMode = false; texts = []; selText = -1; edPct = 6; edColor = "#ffffff"; edDrag = null; edNewText = false;
+    $("edSize").value = 6;
+    $("edCrop").classList.remove("on");
+    $("cropBox").classList.add("hidden");
+    $("edTextRow").classList.add("hidden");
+    $("edDelText").style.display = "none";
+    $("edTextInp").value = "";
+    updateColorUI(); renderTexts();
+    $("editorOverlay").classList.remove("hidden");
+    // 等遮罩层真正布局完成后再按舞台尺寸排版，否则 display:none 下算出 0 会缩成小图
+    requestAnimationFrame(()=>requestAnimationFrame(layoutEditor));
+  };
+  im.onerror = ()=>toast("照片读取失败");
+  im.src = p.data;
+}
+
+function layoutEditor(){
+  const stage = $("edStage");
+  const availW = Math.max(50, stage.clientWidth - 16);
+  const availH = Math.max(50, stage.clientHeight - 16);
+  edS = Math.min(availW / edW, availH / edH);
+  const frame = $("edFrame");
+  frame.style.width = Math.round(edW * edS) + "px";
+  frame.style.height = Math.round(edH * edS) + "px";
+  const cv = $("edCanvas");
+  cv.width = edW; cv.height = edH;
+  cv.getContext("2d").drawImage(workCanvas, 0, 0);
+  renderCropBox(); renderTexts();
+}
+
+function renderCropBox(){
+  const box = $("cropBox");
+  if(!cropMode || !crop){ box.classList.add("hidden"); return; }
+  box.classList.remove("hidden");
+  box.style.left = (crop.x * edS) + "px";
+  box.style.top = (crop.y * edS) + "px";
+  box.style.width = (crop.w * edS) + "px";
+  box.style.height = (crop.h * edS) + "px";
+}
+
+function renderTexts(){
+  $("textsLayer").innerHTML = texts.map((t, i)=>
+    '<div class="edtext'+(i===selText?" sel":"")+'" data-tidx="'+i+'" style="'+
+    'left:'+(t.x*edS)+'px; top:'+(t.y*edS)+'px; font-size:'+Math.max(10, t.pct/100*edH*edS)+'px; color:'+t.color+'">'+
+    esc(t.text)+"</div>"
+  ).join("");
+}
+
+function updateColorUI(){
+  document.querySelectorAll(".edcolor").forEach(b=>b.classList.toggle("sel", b.dataset.c===edColor));
+}
+function syncSizeUI(){ $("edSize").value = selText>=0 ? texts[selText].pct : edPct; }
+
+function edPt(e){
+  const r = $("edFrame").getBoundingClientRect();
+  return {x:(e.clientX - r.left) / edS, y:(e.clientY - r.top) / edS};
+}
+const clamp = (v, a, b)=>Math.min(b, Math.max(a, v));
+
+$("edStage").addEventListener("pointerdown", e=>{
+  const h = e.target.closest("[data-h]");
+  const tb = e.target.closest("[data-tidx]");
+  const cb = e.target.closest("#cropBox");
+  if(h && cropMode && crop){
+    edDrag = {mode:"resize", h:h.dataset.h, start:edPt(e), rect:{...crop}};
+    $("edStage").setPointerCapture(e.pointerId); e.preventDefault(); return;
+  }
+  if(tb){
+    selText = +tb.dataset.tidx;
+    $("edTextInp").value = texts[selText].text;
+    $("edTextRow").classList.remove("hidden");
+    $("edDelText").style.display = "";
+    syncSizeUI(); renderTexts();
+    edDrag = {mode:"text", idx:selText, start:edPt(e), orig:{...texts[selText]}};
+    $("edStage").setPointerCapture(e.pointerId); e.preventDefault(); return;
+  }
+  if(cropMode){
+    if(cb && crop){ edDrag = {mode:"move", start:edPt(e), rect:{...crop}}; }
+    else{ const p0 = edPt(e); crop = {x:p0.x, y:p0.y, w:1, h:1}; edDrag = {mode:"new", p0}; }
+    $("edStage").setPointerCapture(e.pointerId); renderCropBox(); e.preventDefault(); return;
+  }
+  if(selText >= 0){ selText = -1; $("edTextRow").classList.add("hidden"); $("edDelText").style.display="none"; renderTexts(); }
+});
+
+$("edStage").addEventListener("pointermove", e=>{
+  if(!edDrag) return;
+  const p = edPt(e);
+  if(edDrag.mode === "resize"){
+    const dx = p.x - edDrag.start.x, dy = p.y - edDrag.start.y, r = edDrag.rect;
+    const minW = Math.max(24, edW*0.04), minH = Math.max(24, edH*0.04);
+    let {x, y, w, h} = r;
+    if(edDrag.h==="se"){ w = r.w+dx; h = r.h+dy; }
+    if(edDrag.h==="ne"){ w = r.w+dx; h = r.h-dy; y = r.y+dy; }
+    if(edDrag.h==="sw"){ x = r.x+dx; w = r.w-dx; h = r.h+dy; }
+    if(edDrag.h==="nw"){ x = r.x+dx; y = r.y+dy; w = r.w-dx; h = r.h-dy; }
+    if(w < minW){ if(edDrag.h.includes("w")) x = r.x + r.w - minW; w = minW; }
+    if(h < minH){ if(edDrag.h.includes("n")) y = r.y + r.h - minH; h = minH; }
+    crop = {x:clamp(x,0,edW), y:clamp(y,0,edH), w:clamp(w,minW,edW), h:clamp(h,minH,edH)};
+    renderCropBox();
+  }else if(edDrag.mode === "move"){
+    crop = {...edDrag.rect, x:clamp(edDrag.rect.x + p.x - edDrag.start.x, 0, edW-edDrag.rect.w), y:clamp(edDrag.rect.y + p.y - edDrag.start.y, 0, edH-edDrag.rect.h)};
+    renderCropBox();
+  }else if(edDrag.mode === "new"){
+    const x0 = clamp(edDrag.p0.x,0,edW), y0 = clamp(edDrag.p0.y,0,edH);
+    crop = {x:Math.min(x0,p.x), y:Math.min(y0,p.y), w:Math.abs(p.x-x0), h:Math.abs(p.y-y0)};
+    renderCropBox();
+  }else if(edDrag.mode === "text"){
+    const t = texts[edDrag.idx];
+    t.x = clamp(edDrag.orig.x + p.x - edDrag.start.x, -edW*0.3, edW);
+    t.y = clamp(edDrag.orig.y + p.y - edDrag.start.y, -edH*0.1, edH);
+    renderTexts();
+  }
+  e.preventDefault();
+});
+["pointerup","pointercancel"].forEach(ev=>$("edStage").addEventListener(ev, ()=>{ edDrag = null; }));
+
+$("edCrop").onclick = ()=>{
+  cropMode = !cropMode;
+  $("edCrop").classList.toggle("on", cropMode);
+  if(cropMode && !crop) crop = {x:0, y:0, w:edW, h:edH};
+  renderCropBox();
+};
+
+$("edRotate").onclick = ()=>{
+  const oW = edW, oH = edH;
+  const nc = document.createElement("canvas");
+  nc.width = oH; nc.height = oW;
+  const c = nc.getContext("2d");
+  c.translate(oH, 0); c.rotate(Math.PI/2); c.drawImage(workCanvas, 0, 0);
+  workCanvas = nc;
+  edW = oH; edH = oW;
+  texts = texts.map(t=>({...t, x:oH - t.y, y:t.x}));
+  crop = null; cropMode = false;
+  $("edCrop").classList.remove("on");
+  layoutEditor();
+  toast("已旋转 90°");
+};
+
+$("edAddText").onclick = ()=>{
+  edNewText = true;
+  $("edTextInp").value = "";
+  $("edTextRow").classList.remove("hidden");
+  $("edDelText").style.display = "none";
+  selText = -1; renderTexts();
+  setTimeout(()=>$("edTextInp").focus(), 50);
+};
+$("edTextOk").onclick = ()=>{
+  const v = $("edTextInp").value.trim();
+  if(!v){ $("edTextRow").classList.add("hidden"); return; }
+  if(edNewText || selText < 0){
+    texts.push({text:v, x:edW*0.06, y:edH*0.06, pct:edPct, color:edColor});
+    selText = texts.length - 1;
+    edNewText = false;
+  }else{
+    texts[selText].text = v;
+  }
+  $("edTextRow").classList.add("hidden");
+  $("edDelText").style.display = selText>=0 ? "" : "none";
+  renderTexts();
+  toast("拖动文字摆到位置");
+};
+$("edSize").addEventListener("input", e=>{
+  edPct = +e.target.value;
+  if(selText >= 0){ texts[selText].pct = edPct; renderTexts(); }
+});
+document.querySelectorAll(".edcolor").forEach(b=>{
+  b.onclick = ()=>{
+    edColor = b.dataset.c;
+    updateColorUI();
+    if(selText >= 0){ texts[selText].color = edColor; renderTexts(); }
+  };
+});
+$("edDelText").onclick = ()=>{
+  if(selText < 0) return;
+  texts.splice(selText, 1); selText = -1;
+  $("edTextRow").classList.add("hidden");
+  $("edDelText").style.display = "none";
+  renderTexts();
+};
+
+$("edCancel").onclick = ()=>$("editorOverlay").classList.add("hidden");
+$("edSave").onclick = ()=>{
+  const cv = document.createElement("canvas");
+  cv.width = edW; cv.height = edH;
+  const ctx = cv.getContext("2d");
+  ctx.drawImage(workCanvas, 0, 0);
+  for(const t of texts){
+    const size = t.pct/100 * edH;
+    ctx.font = '600 '+size+'px -apple-system,"PingFang SC","Microsoft YaHei",sans-serif';
+    ctx.textBaseline = "top"; ctx.lineJoin = "round";
+    ctx.lineWidth = Math.max(2, size*0.14);
+    ctx.strokeStyle = t.color === "#ffffff" ? "rgba(0,0,0,.75)" : "rgba(0,0,0,.5)";
+    ctx.strokeText(t.text, t.x, t.y);
+    ctx.fillStyle = t.color;
+    ctx.fillText(t.text, t.x, t.y);
+  }
+  if(formPhotos[edIdx]){
+    formPhotos[edIdx] = {...formPhotos[edIdx], data: cv.toDataURL("image/jpeg", 0.85), editedAt: new Date().toISOString()};
+  }
+  renderPhotoGrid();
+  $("editorOverlay").classList.add("hidden");
+  toast("照片已更新（裁剪/标注已应用）");
+};
+window.addEventListener("resize", ()=>{
+  if(!$("editorOverlay").classList.contains("hidden")) layoutEditor();
+});
+if(window.ResizeObserver){
+  new ResizeObserver(()=>{
+    if(!$("editorOverlay").classList.contains("hidden")) layoutEditor();
+  }).observe($("edStage"));
+}
+
+/* ================= 导出 / 导入 ================= */
+function exportJson(){
+  const photoCount = items.reduce((n,i)=>n+((i.photos||[]).length),0);
+  const payload = {app:"lab-inventory", version:2, exportedAt:new Date().toISOString(), items};
+  const blob = new Blob([JSON.stringify(payload,null,2)], {type:"application/json"});
+  const a = document.createElement("a");
+  const d = new Date();
+  a.href = URL.createObjectURL(blob);
+  a.download = "lab-inventory-"+d.getFullYear()+String(d.getMonth()+1).padStart(2,"0")+String(d.getDate()).padStart(2,"0")+".json";
+  a.click();
+  setTimeout(()=>URL.revokeObjectURL(a.href), 3000);
+  toast("已导出 "+items.length+" 条记录"+(photoCount?"（含 "+photoCount+" 张照片）":""));
+}
+
+let pendingJsonText = null;
+function handleJsonFile(file){
+  const r = new FileReader();
+  r.onload = ()=>{
+    try{
+      const d = JSON.parse(r.result);
+      const arr = Array.isArray(d) ? d : d.items;
+      if(!Array.isArray(arr)) throw new Error("格式不对");
+      pendingJsonText = JSON.stringify({items:arr});
+      $("jsonFileInfo").textContent = "文件包含 "+arr.length+" 条记录（"+file.name+"）";
+      $("jsonModeOverlay").classList.remove("hidden");
+    }catch(e){ toast("JSON 解析失败："+e.message); }
+  };
+  r.readAsText(file, "utf-8");
+}
+
+function mergeItemsInto(arr){
+  const map = new Map(items.map(i=>[i.id,i]));
+  let added=0, updated=0;
+  for(const inc of arr){
+    if(!inc || !inc.name) continue;
+    const norm = {
+      id: inc.id || uid(),
+      category: CATS[inc.category]?inc.category:"reagent",
+      name:String(inc.name), brand:inc.brand||"", spec:inc.spec||"", quantity:inc.quantity||"",
+      freezeDate:inc.freezeDate||"", buffer:inc.buffer||"",
+      storage:inc.storage||"", subLocation:inc.subLocation||"", notes:inc.notes||"",
+      photos: normalizePhotos(inc.photos),
+      createdAt:inc.createdAt||inc.updatedAt||new Date().toISOString(),
+      updatedAt:inc.updatedAt||inc.createdAt||new Date().toISOString(),
+    };
+    const old = map.get(norm.id);
+    if(!old){ items.push(norm); added++; }
+    else if(String(norm.updatedAt)>String(old.updatedAt)){ Object.assign(old,norm); updated++; }
+  }
+  return {added, updated};
+}
+function applyJsonMerge(arr){
+  const r = mergeItemsInto(arr);
+  save(); render();
+  toast("合并完成：新增 "+r.added+" 条，更新 "+r.updated+" 条");
+}
+
+/* ================= CSV 导入 ================= */
+const HEADER_MAP = [
+  [/名称|品名|细胞名|蛋白名|物品/, "name"],
+  [/品牌|厂家|厂商|货号|目录号/, "brand"],
+  [/规格|包装|含量|浓度/, "spec"],
+  [/数量|支数|瓶数/, "quantity"],
+  [/存放位置|保存位置|位置|冰箱|储存/, "storage"],
+  [/具体位置|详细位置|层|抽屉/, "subLocation"],
+  [/冻存日期|冻结日期|日期/, "freezeDate"],
+  [/缓冲|体系|buffer/i, "buffer"],
+  [/备注|说明|注意/, "notes"],
+];
+let csvRows = null, csvCat = "reagent", csvFileName = "";
+
+function decodeCsvBuffer(buf){
+  const utf8 = new TextDecoder("utf-8", {fatal:true});
+  try{ return utf8.decode(buf); }catch(e){}
+  try{ return new TextDecoder("gb18030").decode(buf); }catch(e){}
+  return new TextDecoder("utf-8").decode(buf);
+}
+
+function parseCsv(text){
+  // 去掉 BOM
+  if(text.charCodeAt(0)===0xFEFF) text = text.slice(1);
+  const rows = [];
+  let row = [], cur = "", inQ = false;
+  for(let i=0;i<text.length;i++){
+    const ch = text[i];
+    if(inQ){
+      if(ch==='"'){ if(text[i+1]==='"'){ cur+='"'; i++; } else inQ=false; }
+      else cur += ch;
+    }else if(ch==='"') inQ = true;
+    else if(ch===","){ row.push(cur); cur=""; }
+    else if(ch==="\n" || ch==="\r"){
+      if(ch==="\r" && text[i+1]==="\n") i++;
+      row.push(cur); cur="";
+      if(row.some(c=>c.trim()!=="")) rows.push(row);
+      row = [];
+    }else cur += ch;
+  }
+  row.push(cur);
+  if(row.some(c=>c.trim()!=="")) rows.push(row);
+  return rows;
+}
+
+function stripRowPrefix(rows){
+  // 处理 "1: 名称,品牌,…" 这类带行号前缀的导出文件
+  if(!rows.length) return rows;
+  const first = String(rows[0][0]||"");
+  if(!/^\s*\d+\s*[:：]/.test(first)) return rows;
+  return rows.map(r=>{
+    const c = [...r];
+    c[0] = String(c[0]||"").replace(/^\s*\d+\s*[:：]\s*/, "");
+    return c;
+  });
+}
+
+function mapCsvRow(header, row){
+  const out = {};
+  header.forEach((h,idx)=>{
+    const key = String(h||"").replace(/\s/g,"");
+    if(!key) return;
+    for(const [re,field] of HEADER_MAP){
+      if(re.test(key) && !out[field]){ out[field] = String(row[idx]||"").trim(); break; }
+    }
+  });
+  return out;
+}
+
+function inferCsvCat(filename){
+  const f = filename.toLowerCase();
+  if(/细胞|种子|cell/.test(f)) return "cell";
+  if(/冻存|表达|产物|病毒|蛋白/.test(f)) return "expression";
+  if(/试剂盒|kit/.test(f)) return "kit";
+  if(/耗材|consumable/.test(f)) return "consumable";
+  return "reagent";
+}
+
+function handleCsvFile(file){
+  const r = new FileReader();
+  r.onload = ()=>{
+    try{
+      const text = decodeCsvBuffer(r.result);
+      let rows = parseCsv(text);
+      rows = stripRowPrefix(rows);
+      if(rows.length<2){ toast("CSV 里没有数据行"); return; }
+      const header = rows[0];
+      const mapped = [];
+      const seen = new Set();
+      header.forEach(h=>{
+        const key = String(h||"").replace(/\s/g,"");
+        for(const [re,field] of HEADER_MAP){
+          if(re.test(key) && !seen.has(field)){ seen.add(field); mapped.push(field); break; }
+        }
+      });
+      if(!mapped.includes("name")){ toast("没找到「名称」列，无法导入"); return; }
+      csvRows = rows.slice(1).map(row=>mapCsvRow(header,row)).filter(o=>o.name);
+      csvFileName = file.name;
+      csvCat = inferCsvCat(file.name);
+      $("csvFileInfo").textContent = "文件："+file.name+" · 解析出 "+csvRows.length+" 条记录";
+      $("csvPreview").textContent = "字段识别："+mapped.filter(Boolean).map(f=>({name:"名称",brand:"品牌",spec:"规格",quantity:"数量",storage:"存放位置",subLocation:"具体位置",freezeDate:"冻存日期",buffer:"缓冲体系",notes:"备注"})[f]).join("、") || "—";
+      buildCatSeg($("csvCatSeg"), csvCat, k=>{ csvCat=k; });
+      $("csvOverlay").classList.remove("hidden");
+    }catch(e){ toast("CSV 解析失败："+e.message); }
+  };
+  r.readAsArrayBuffer(file);
+}
+
+function confirmCsvImport(){
+  if(!csvRows) return;
+  const now = new Date().toISOString();
+  let n = 0;
+  for(const o of csvRows){
+    items.push({
+      id: uid(), category: csvCat,
+      name:o.name, brand:o.brand||"", spec:o.spec||"", quantity:o.quantity||"",
+      freezeDate:o.freezeDate||"", buffer:o.buffer||"",
+      storage:o.storage||"", subLocation:o.subLocation||"", notes:o.notes||"", photos:[],
+      createdAt:now, updatedAt:now,
+    });
+    n++;
+  }
+  csvRows = null;
+  save(); render();
+  $("csvOverlay").classList.add("hidden");
+  toast("已导入 "+n+" 条记录");
+}
+
+/* ================= 云同步（R2 + 设备端 AES-GCM 加密） ================= */
+const syncEnc = new TextEncoder();
+function b64(buf){
+  const a = new Uint8Array(buf); let s = "";
+  for(let i=0;i<a.length;i++) s += String.fromCharCode(a[i]);
+  return btoa(s);
+}
+function toHex(buf){ return [...new Uint8Array(buf)].map(b=>b.toString(16).padStart(2,"0")).join(""); }
+async function sha256hex(data){
+  return toHex(await crypto.subtle.digest("SHA-256", typeof data==="string"?syncEnc.encode(data):data));
+}
+/* 同步凭据全部存在本机 localStorage（URL / 暗号 / 口令），公开代码中不含任何秘密；
+   传输走 Cloudflare Worker 代理（worker.js），R2 访问由 Worker 绑定完成，钥匙不出 Cloudflare */
+const SYNC_PASS_KEY = "labInv.syncPass", SYNC_CODE_KEY = "labInv.syncCode",
+      SYNC_URL_KEY = "labInv.syncUrl", SYNC_META_KEY = "labInv.syncMeta";
+let syncMeta = {pass:null, code:null, url:null, lastSyncAt:null, seenRev:0};
+function loadSyncMeta(){
+  try{
+    syncMeta.pass = localStorage.getItem(SYNC_PASS_KEY) || null;
+    syncMeta.code = localStorage.getItem(SYNC_CODE_KEY) || null;
+    syncMeta.url  = localStorage.getItem(SYNC_URL_KEY) || null;
+    const m = JSON.parse(localStorage.getItem(SYNC_META_KEY) || "{}");
+    if(m.lastSyncAt) syncMeta.lastSyncAt = m.lastSyncAt;
+    if(m.seenRev) syncMeta.seenRev = m.seenRev;
+  }catch(e){}
+}
+function saveSyncMeta(){
+  localStorage.setItem(SYNC_META_KEY, JSON.stringify({lastSyncAt: syncMeta.lastSyncAt, seenRev: syncMeta.seenRev}));
+}
+function syncConfigOk(){ return !!(syncMeta.url && syncMeta.code && syncMeta.pass); }
+
+async function deriveKey(pass, salt){
+  const base = await crypto.subtle.importKey("raw", syncEnc.encode(pass), "PBKDF2", false, ["deriveKey"]);
+  return crypto.subtle.deriveKey(
+    {name:"PBKDF2", salt, iterations:310000, hash:"SHA-256"},
+    base, {name:"AES-GCM", length:256}, false, ["encrypt","decrypt"]);
+}
+async function encryptPayload(obj, pass, rev){
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const key = await deriveKey(pass, salt);
+  const ct = await crypto.subtle.encrypt({name:"AES-GCM", iv}, key, syncEnc.encode(JSON.stringify(obj)));
+  return {v:1, rev: rev||0, kdf:{salt:b64(salt), iter:310000}, iv:b64(iv), ct:b64(ct)};
+}
+async function decryptPayload(blob, pass){
+  const fromB64 = s => Uint8Array.from(atob(s), c=>c.charCodeAt(0));
+  const key = await deriveKey(pass, fromB64(blob.kdf.salt));
+  const pt = await crypto.subtle.decrypt({name:"AES-GCM", iv:fromB64(blob.iv)}, key, fromB64(blob.ct));
+  return JSON.parse(new TextDecoder().decode(pt));
+}
+async function hashItemsArr(arr){
+  const sorted = arr.map(i=>[i.id,i.category,i.name,i.brand,i.spec,i.quantity,i.storage,
+    i.subLocation,i.notes,i.freezeDate,i.buffer,i.updatedAt,(i.photos||[]).map(p=>p.id+":"+p.data.length).join(",")]);
+  sorted.sort((a,b)=>String(a[0]).localeCompare(String(b[0])));
+  return sha256hex(JSON.stringify(sorted));
+}
+
+function syncStatus(msg){ const el = $("mSyncTip"); if(el) el.textContent = msg; }
+function refreshSyncTip(){
+  const lab = $("mSyncToggleLabel");
+  if(lab) lab.textContent = syncMeta.pass ? "关闭云同步（清本机口令）" : "开启云同步";
+  if(!syncConfigOk()){ syncStatus("未开启：点上方「开启云同步」"); return; }
+  if(!syncMeta.pass){ syncStatus("未开启：点上方「开启云同步」"); return; }
+  syncStatus(syncMeta.lastSyncAt ? "上次同步："+new Date(syncMeta.lastSyncAt).toLocaleString("zh-CN",{hour12:false}) : "已开启，尚未同步");
+}
+
+let syncing = false;
+async function syncNow(silent){
+  if(syncing) return;
+  if(!(window.crypto && window.crypto.subtle)){
+    const msg = "当前页面是 HTTP 非安全环境，浏览器禁止加密运算；请改用 HTTPS 地址（GitHub Pages 或隧道）再同步";
+    syncStatus(msg);
+    if(!silent) toast(msg);
+    return;
+  }
+  if(!syncConfigOk()){
+    openPassModal();
+    if(!silent) toast("请先补全同步设置（Worker 地址 / 暗号 / 口令）");
+    return;
+  }
+  syncing = true; syncStatus("同步中…");
+  try{
+    const url = syncMeta.url.replace(/\/$/,"") + "/blob";
+    const H = {"X-Sync-Code": syncMeta.code};
+    const gRes = await fetch(url, {headers: H});
+    let cloudBlob = null, cloudHash = null;
+    if(gRes.ok){
+      cloudBlob = await decryptPayload(await gRes.json(), syncMeta.pass);
+      syncMeta.seenRev = cloudBlob.rev || 0;
+      cloudHash = await hashItemsArr(cloudBlob.items || []);
+      const before = await hashItemsArr(items);
+      mergeItemsInto(cloudBlob.items || []);
+      const after = await hashItemsArr(items);
+      if(after !== before){ save(); render(); }
+    }else if(gRes.status !== 404){
+      throw new Error(gRes.status === 403 ? "同步暗号不对，Worker 拒绝了请求" : ("拉取失败 HTTP "+gRes.status));
+    }
+    const localHash = await hashItemsArr(items);
+    if(!cloudBlob || localHash !== cloudHash){
+      const push = async (baseRev)=>{
+        const envelope = await encryptPayload(
+          {app:"lab-inventory", version:2, syncedAt:new Date().toISOString(), items},
+          syncMeta.pass, baseRev + 1);
+        const res = await fetch(url, {method:"PUT", headers:{...H, "Content-Type":"application/json", "X-Base-Rev": String(baseRev)}, body: JSON.stringify(envelope)});
+        if(res.ok) syncMeta.seenRev = baseRev + 1;
+        return res;
+      };
+      let pRes = await push(syncMeta.seenRev || 0);
+      if(pRes.status === 409){
+        // 别的设备刚推过：重新拉取合并后再推一次
+        const g2 = await fetch(url, {headers: H});
+        if(g2.ok){
+          const b2 = await decryptPayload(await g2.json(), syncMeta.pass);
+          syncMeta.seenRev = b2.rev || 0;
+          mergeItemsInto(b2.items || []); save(); render();
+        }
+        pRes = await push(syncMeta.seenRev || 0);
+      }
+      if(!pRes.ok) throw new Error("推送失败 HTTP "+pRes.status);
+    }
+    syncMeta.lastSyncAt = new Date().toISOString(); saveSyncMeta();
+    refreshSyncTip();
+    if(!silent) toast("同步完成");
+  }catch(e){
+    const msg = (e && e.name === "OperationError") ? "同步口令不正确，云端副本解不开" : ("同步出错："+(e && e.message || e));
+    syncStatus(msg);
+    if(!silent) toast(msg);
+  }finally{
+    syncing = false;
+  }
+}
+
+function openPassModal(){
+  $("syncUrlInp").value = syncMeta.url || "";
+  $("syncCodeInp").value = syncMeta.code || "";
+  $("passInp").value = "";
+  $("passOverlay").classList.remove("hidden");
+  setTimeout(()=>$("syncUrlInp").focus(), 60);
+}
+$("passCancel").onclick = ()=>$("passOverlay").classList.add("hidden");
+$("passOk").onclick = async ()=>{
+  const url = $("syncUrlInp").value.trim(), code = $("syncCodeInp").value.trim(), pass = $("passInp").value;
+  if(!/^https:\/\/\S+$/.test(url)){ toast("Worker 地址应以 https:// 开头"); return; }
+  if(code.length < 4){ toast("同步暗号至少 4 位"); return; }
+  if(pass.length < 6){ toast("口令至少 6 位"); return; }
+  localStorage.setItem(SYNC_URL_KEY, url);
+  localStorage.setItem(SYNC_CODE_KEY, code);
+  localStorage.setItem(SYNC_PASS_KEY, pass);
+  syncMeta.url = url; syncMeta.code = code; syncMeta.pass = pass;
+  $("passOverlay").classList.add("hidden");
+  refreshSyncTip();
+  await syncNow(false);
+};
+$("mSync").onclick = ()=>{
+  $("manageOverlay").classList.add("hidden");
+  if(!syncConfigOk()){ openPassModal(); return; }
+  syncNow(false);
+};
+$("mSyncToggle").onclick = ()=>{
+  if(syncConfigOk()){
+    if(!confirm("关闭云同步？只清除本机的同步设置与记录，云端密文与本地数据都不动。")) return;
+    [SYNC_PASS_KEY, SYNC_CODE_KEY, SYNC_URL_KEY, SYNC_META_KEY].forEach(k=>localStorage.removeItem(k));
+    syncMeta = {pass:null, code:null, url:null, lastSyncAt:null, seenRev:0};
+    refreshSyncTip();
+    toast("已关闭云同步（本机）");
+  }else{
+    openPassModal();
+  }
+};
+$("mShareExport").onclick = async ()=>{
+  const d = new Date();
+  const name = "lab-inventory-backup-"+d.getFullYear()+String(d.getMonth()+1).padStart(2,"0")+String(d.getDate()).padStart(2,"0")+".json";
+  const blob = new Blob([JSON.stringify({app:"lab-inventory", version:2, exportedAt:d.toISOString(), items}, null, 2)], {type:"application/json"});
+  const file = new File([blob], name, {type:"application/json"});
+  if(navigator.canShare && navigator.canShare({files:[file]})){
+    try{
+      await navigator.share({files:[file], title:"实验室物品库备份"});
+      toast("已递到系统分享面板：选 iCloud Drive / 文件即可存档");
+      return;
+    }catch(e){ if(e && e.name === "AbortError") return; }
+  }
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob); a.download = name; a.click();
+  setTimeout(()=>URL.revokeObjectURL(a.href), 3000);
+  toast("已下载（当前浏览器不支持分享面板）");
+};
+
+/* ================= 事件绑定 ================= */
+$("btnAdd").onclick = ()=>openForm(null);
+$("btnSave").onclick = saveForm;
+$("btnCancel").onclick = closeForm;
+$("formOverlay").addEventListener("click", e=>{ if(e.target===e.currentTarget) closeForm(); });
+
+$("search").addEventListener("input", e=>{ curSearch = e.target.value; renderList(); });
+$("sortSel").addEventListener("change", e=>{ curSort = e.target.value; renderList(); });
+
+$("btnManage").onclick = ()=>$("manageOverlay").classList.remove("hidden");
+$("btnCloseManage").onclick = ()=>$("manageOverlay").classList.add("hidden");
+$("manageOverlay").addEventListener("click", e=>{ if(e.target===e.currentTarget) $("manageOverlay").classList.add("hidden"); });
+
+$("mExport").onclick = exportJson;
+$("mImportJson").onclick = ()=>$("fileJson").click();
+$("mImportCsv").onclick = ()=>$("fileCsv").click();
+$("mClear").onclick = ()=>{
+  if(!items.length){ toast("已经是空的了"); return; }
+  if(confirm("确定清空全部 "+items.length+" 条记录？此操作不可恢复！")){
+    if(confirm("再确认一次：真的要先导出备份再清空吗？")){
+      items = []; save(); render();
+      $("manageOverlay").classList.add("hidden");
+      toast("已清空");
+    }
+  }
+};
+
+$("fileJson").addEventListener("change", e=>{
+  const f = e.target.files[0]; if(f) handleJsonFile(f);
+  e.target.value = "";
+});
+$("fileCsv").addEventListener("change", e=>{
+  const f = e.target.files[0]; if(f) handleCsvFile(f);
+  e.target.value = "";
+});
+
+$("btnCancelJson").onclick = ()=>{ $("jsonModeOverlay").classList.add("hidden"); pendingJsonText=null; };
+$("mMerge").onclick = ()=>{
+  if(!pendingJsonText) return;
+  applyJsonMerge(JSON.parse(pendingJsonText).items);
+  $("jsonModeOverlay").classList.add("hidden"); pendingJsonText=null;
+};
+$("mReplace").onclick = ()=>{
+  if(!pendingJsonText) return;
+  if(!confirm("完全替换会丢弃本机现有数据，确定？")) return;
+  const arr = JSON.parse(pendingJsonText).items;
+  items = arr.filter(i=>i&&i.name).map(i=>({
+    id:i.id||uid(), category:CATS[i.category]?i.category:"reagent",
+    name:String(i.name), brand:i.brand||"", spec:i.spec||"", quantity:i.quantity||"",
+    freezeDate:i.freezeDate||"", buffer:i.buffer||"", storage:i.storage||"",
+    subLocation:i.subLocation||"", notes:i.notes||"", photos: normalizePhotos(i.photos),
+    createdAt:i.createdAt||i.updatedAt||new Date().toISOString(),
+    updatedAt:i.updatedAt||i.createdAt||new Date().toISOString(),
+  }));
+  save(); render();
+  $("jsonModeOverlay").classList.add("hidden"); pendingJsonText=null;
+  toast("已替换为文件中的 "+items.length+" 条记录");
+};
+
+$("btnCancelCsv").onclick = ()=>{ $("csvOverlay").classList.add("hidden"); csvRows=null; };
+$("btnConfirmCsv").onclick = confirmCsvImport;
+
+$("photoOverlay").addEventListener("click", e=>{ if(e.target===e.currentTarget) $("photoOverlay").classList.add("hidden"); });
+
+/* ================= 启动 ================= */
+loadSyncMeta();
+refreshSyncTip();
+load().then(render);
+if(syncConfigOk() && syncMeta.pass){
+  setTimeout(()=>syncNow(true), 2500);
+  document.addEventListener("visibilitychange", ()=>{
+    if(document.visibilityState !== "visible") return;
+    const last = syncMeta.lastSyncAt ? Date.parse(syncMeta.lastSyncAt) : 0;
+    if(Date.now() - last > 60000) syncNow(true);
+  });
+}
+
+if("serviceWorker" in navigator && (location.protocol==="https:" || location.hostname==="localhost" || location.hostname==="127.0.0.1")){
+  window.addEventListener("load", ()=>{
+    navigator.serviceWorker.register("sw.js").catch(()=>{});
+  });
+}
+</script>
+</body>
+</html>
