@@ -1238,8 +1238,9 @@ async function syncNow(silent){
         const gRes = await fetch(url, {headers: H});
         let cloudBlob = null, cloudHash = null;
         if(gRes.ok){
-          cloudBlob = await decryptPayload(await gRes.json(), syncMeta.pass);
-          syncMeta.seenRev = cloudBlob.rev || 0;
+          const raw = await gRes.json();
+          syncMeta.seenRev = raw.rev || 0;   // rev 在信封外层（Worker 可见的明文），不在解密后的内层
+          cloudBlob = await decryptPayload(raw, syncMeta.pass);
           cloudHash = await hashItemsArr(cloudBlob.items || []);
           const before = await hashItemsArr(items);
           mergeItemsInto(cloudBlob.items || []);
