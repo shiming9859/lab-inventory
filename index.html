@@ -188,7 +188,7 @@
   .photoview .ph-empty{color:var(--sub); text-align:center; padding:30px 0; font-size:13px;}
 
   /* 照片编辑器 */
-  #editorOverlay{position:fixed; inset:0; background:rgba(8,14,20,.97); z-index:55; display:flex; flex-direction:column;}
+  #editorOverlay{position:fixed; inset:0; background:rgba(8,14,20,.97); z-index:55; display:flex; flex-direction:column; padding-top:env(safe-area-inset-top,0px);}
   .ed-bar{display:flex; flex-wrap:wrap; gap:6px; padding:10px 10px 6px; align-items:center;}
   .ed-bar button{
     background:#22303c; color:#e8eef4; border:1px solid rgba(90,120,140,.35);
@@ -363,7 +363,7 @@
       <div id="textsLayer"></div>
     </div>
   </div>
-  <div class="ed-hint">✂️ 裁剪：拖四角调范围、框内拖动移动；＋文字后拖动文字摆位置，点文字可改内容/字号/颜色</div>
+  <div class="ed-hint">✂️ 裁剪：拖四角调范围、框内拖动移动；＋文字后拖动文字摆位置，点文字可改内容/字号/颜色；未开裁剪时单指拖动平移、双指捏合缩放、放大后双击复位</div>
   <div class="ed-foot">
     <button type="button" class="btn ghost" id="edCancel">取消</button>
     <button type="button" class="btn primary" id="edSave">保存到条目</button>
@@ -737,6 +737,17 @@ function saveForm(){
 let edIdx = -1, edW = 0, edH = 0, edS = 1;
 let workCanvas = null, crop = null, cropMode = false;
 let texts = [], selText = -1, edPct = 6, edColor = "#ffffff", edDrag = null, edNewText = false;
+/* 视图缩放/平移：edZ 为倍率，edTx/edTy 为相对框架未变换位置的平移（屏幕像素） */
+let edZ = 1, edTx = 0, edTy = 0;
+function applyEdView(){
+  $("edFrame").style.transform = "translate("+edTx+"px,"+edTy+"px) scale("+edZ+")";
+}
+function resetEdView(){ edZ = 1; edTx = 0; edTy = 0; applyEdView(); }
+function clampView(){
+  const limX = Math.max(0, edW * edS * edZ - 40), limY = Math.max(0, edH * edS * edZ - 40);
+  edTx = clamp(edTx, -limX, limX);
+  edTy = clamp(edTy, -limY, limY);
+}
 
 function openPhotoEditor(idx){
   edIdx = idx;
@@ -749,6 +760,7 @@ function openPhotoEditor(idx){
     workCanvas.getContext("2d").drawImage(im, 0, 0);
     edW = im.naturalWidth; edH = im.naturalHeight;
     crop = null; cropMode = false; texts = []; selText = -1; edPct = 6; edColor = "#ffffff"; edDrag = null; edNewText = false;
+    edZ = 1; edTx = 0; edTy = 0;
     $("edSize").value = 6;
     $("edCrop").classList.remove("on");
     $("cropBox").classList.add("hidden");
@@ -775,7 +787,7 @@ function layoutEditor(){
   const cv = $("edCanvas");
   cv.width = edW; cv.height = edH;
   cv.getContext("2d").drawImage(workCanvas, 0, 0);
-  renderCropBox(); renderTexts();
+  renderCropBox(); renderTexts(); applyEdView();
 }
 
 function renderCropBox(){
@@ -803,11 +815,30 @@ function syncSizeUI(){ $("edSize").value = selText>=0 ? texts[selText].pct : edP
 
 function edPt(e){
   const r = $("edFrame").getBoundingClientRect();
-  return {x:(e.clientX - r.left) / edS, y:(e.clientY - r.top) / edS};
+  const sc = (r.width / edW) || edS;   // 用含视图变换的实际比例换算，裁剪框/文字坐标在缩放平移后依旧准确
+  return {x:(e.clientX - r.left) / sc, y:(e.clientY - r.top) / sc};
 }
 const clamp = (v, a, b)=>Math.min(b, Math.max(a, v));
 
+/* 指针手势：单指=裁剪框/移动文字/平移视图（未开裁剪时）；双指=缩放；放大后双击=复位 */
+const edPointers = new Map();
+let edPinch = null, edPan = null, edTap = {t:0, x:0, y:0};
+function edPinchSample(){
+  const [a, b] = [...edPointers.values()];
+  return {d: Math.hypot(a.x-b.x, a.y-b.y) || 1, mx:(a.x+b.x)/2, my:(a.y+b.y)/2};
+}
+
 $("edStage").addEventListener("pointerdown", e=>{
+  edPointers.set(e.pointerId, {x:e.clientX, y:e.clientY});
+  if(edPointers.size === 2){
+    edDrag = null; edPan = null;   // 第二根手指进来＝缩放，放弃进行中的单指操作
+    const r0 = $("edFrame").getBoundingClientRect();
+    const ps = edPinchSample();
+    edPinch = {d0: ps.d, z0: edZ, t0:{x:edTx, y:edTy},
+      rect0:{left:r0.left, top:r0.top}, m0:{x:ps.mx - r0.left, y:ps.my - r0.top}};
+    e.preventDefault(); return;
+  }
+  if(edPointers.size > 2) return;
   const h = e.target.closest("[data-h]");
   const tb = e.target.closest("[data-tidx]");
   const cb = e.target.closest("#cropBox");
@@ -830,9 +861,31 @@ $("edStage").addEventListener("pointerdown", e=>{
     $("edStage").setPointerCapture(e.pointerId); renderCropBox(); e.preventDefault(); return;
   }
   if(selText >= 0){ selText = -1; $("edTextRow").classList.add("hidden"); $("edDelText").style.display="none"; renderTexts(); }
+  edPan = {sx:e.clientX, sy:e.clientY, t0:{x:edTx, y:edTy}, moved:false};
+  $("edStage").setPointerCapture(e.pointerId);
 });
 
 $("edStage").addEventListener("pointermove", e=>{
+  if(edPointers.has(e.pointerId)) edPointers.set(e.pointerId, {x:e.clientX, y:e.clientY});
+  if(edPinch && edPointers.size >= 2){
+    const ps = edPinchSample();
+    const z = clamp(edPinch.z0 * ps.d / edPinch.d0, 1, 5);
+    const mx = ps.mx - edPinch.rect0.left, my = ps.my - edPinch.rect0.top;
+    const k = z / edPinch.z0;
+    edTx = mx - k * (edPinch.m0.x - edPinch.t0.x);
+    edTy = my - k * (edPinch.m0.y - edPinch.t0.y);
+    edZ = z;
+    if(edZ === 1){ edTx = 0; edTy = 0; } else clampView();
+    applyEdView();
+    e.preventDefault(); return;
+  }
+  if(edPan && edPointers.size === 1){
+    edTx = edPan.t0.x + (e.clientX - edPan.sx);
+    edTy = edPan.t0.y + (e.clientY - edPan.sy);
+    if(Math.abs(e.clientX - edPan.sx) + Math.abs(e.clientY - edPan.sy) > 6) edPan.moved = true;
+    clampView(); applyEdView();
+    e.preventDefault(); return;
+  }
   if(!edDrag) return;
   const p = edPt(e);
   if(edDrag.mode === "resize"){
@@ -862,7 +915,17 @@ $("edStage").addEventListener("pointermove", e=>{
   }
   e.preventDefault();
 });
-["pointerup","pointercancel"].forEach(ev=>$("edStage").addEventListener(ev, ()=>{ edDrag = null; }));
+["pointerup","pointercancel"].forEach(ev=>$("edStage").addEventListener(ev, e=>{
+  const tapCandidate = !!(edPan && !edPan.moved && edPointers.size === 1);
+  edPointers.delete(e.pointerId);
+  if(edPointers.size < 2) edPinch = null;
+  edDrag = null; edPan = null;
+  if(tapCandidate && edZ > 1){
+    const now = Date.now();
+    if(now - edTap.t < 350){ resetEdView(); edTap.t = 0; }
+    else edTap = {t: now, x: e.clientX, y: e.clientY};
+  }
+}));
 
 $("edCrop").onclick = ()=>{
   cropMode = !cropMode;
@@ -882,6 +945,7 @@ $("edRotate").onclick = ()=>{
   texts = texts.map(t=>({...t, x:oH - t.y, y:t.x}));
   crop = null; cropMode = false;
   $("edCrop").classList.remove("on");
+  edZ = 1; edTx = 0; edTy = 0;
   layoutEditor();
   toast("已旋转 90°");
 };
